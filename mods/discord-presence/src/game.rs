@@ -29,6 +29,8 @@
 //! * Bosses are objects; each has its own `Create_0`, and all but `oStarEater`
 //!   have their own `Destroy_0`. The Star Eater fight is driven by
 //!   `oStarEaterController`, whose Step serves as a heartbeat instead.
+//! * The pause menu and the upgrade screen stop `oStarEaterController`'s Step.
+//! * The high-score name entry sets `playerScore` to 0 during game over.
 //! * The chosen hull is `oPowers.bodyType` (see [`hull_name`]).
 
 #![forbid(unsafe_code)]
@@ -185,6 +187,18 @@ fn fresh(at: Option<Instant>, now: Instant) -> bool {
     at.is_some_and(|t| now.saturating_duration_since(t) <= STALE)
 }
 
+/// Longest gap from the last Star Eater Step to a freeze that keeps its fight.
+pub const FREEZE_GAP: Duration = Duration::from_secs(1);
+
+/// The latest freeze: `pause` set or `gameplay` false.
+#[derive(Clone, Copy, Debug)]
+struct Freeze {
+    /// The Star Eater fight was on when the freeze began.
+    star_eater: bool,
+    /// When the freeze ended; `None` while it lasts.
+    ended: Option<Instant>,
+}
+
 /// Everything the hooks have reported so far.
 #[derive(Debug, Default)]
 pub struct Tracker {
@@ -192,11 +206,14 @@ pub struct Tracker {
     player_at: Option<Instant>,
     menu_at: Option<Instant>,
     star_eater_at: Option<Instant>,
+    freeze: Option<Freeze>,
     alive: [u32; BOSSES.len()],
     /// Boss indices in spawn order (most recent last).
     spawned: Vec<usize>,
     run_id: Option<f64>,
-    pub globals: Globals,
+    globals: Globals,
+    /// Highest score read since the run ended.
+    final_score: Option<i64>,
     /// Chosen hull, from `oPowers.bodyType`.
     pub hull: Option<&'static str>,
 }
@@ -209,8 +226,36 @@ impl Tracker {
             self.run_id = c.run_id;
             self.clear_bosses();
         }
+        let frozen = c.pause || !c.gameplay;
+        let was_frozen = self.freeze.is_some_and(|f| f.ended.is_none());
+        if frozen && !was_frozen {
+            let star_eater = self
+                .star_eater_at
+                .is_some_and(|at| now.saturating_duration_since(at) <= FREEZE_GAP);
+            self.freeze = Some(Freeze {
+                star_eater,
+                ended: None,
+            });
+        } else if !frozen
+            && was_frozen
+            && let Some(f) = &mut self.freeze
+        {
+            f.ended = Some(now);
+        }
         self.controller = Some((now, c));
         new_run
+    }
+
+    /// GML globals, read in the controller's Step after [`Tracker::on_controller`].
+    /// During game over the score shown is the highest read since the run ended.
+    pub fn on_globals(&mut self, g: Globals) {
+        let over = self.controller.is_some_and(|(_, c)| c.game_over);
+        self.final_score = if over {
+            self.final_score.max(g.score)
+        } else {
+            None
+        };
+        self.globals = g;
     }
 
     pub fn on_player(&mut self, now: Instant) {
@@ -276,8 +321,7 @@ impl Tracker {
     /// The boss being fought, if any: the most recently spawned one still alive.
     #[must_use]
     pub fn boss(&self, now: Instant) -> Option<&'static str> {
-        let phase = self.phase(now);
-        if !matches!(phase, Phase::Run | Phase::Paused) {
+        if !matches!(self.phase(now), Phase::Run | Phase::Paused) {
             return None;
         }
         self.spawned
@@ -285,13 +329,18 @@ impl Tracker {
             .rev()
             .copied()
             .find(|&i| {
-                self.alive[i] > 0
-                    && (BOSSES[i].has_destroy
-                        // Steps may not run while paused; keep the last known state.
-                        || phase == Phase::Paused
-                        || fresh(self.star_eater_at, now))
+                self.alive[i] > 0 && (BOSSES[i].has_destroy || self.star_eater_fighting(now))
             })
             .map(|i| BOSSES[i].name)
+    }
+
+    /// The Star Eater fight is on while its controller steps. It also counts during
+    /// a freeze that began in the fight, and for [`STALE`] after that freeze.
+    fn star_eater_fighting(&self, now: Instant) -> bool {
+        fresh(self.star_eater_at, now)
+            || self
+                .freeze
+                .is_some_and(|f| f.star_eater && f.ended.is_none_or(|t| fresh(Some(t), now)))
     }
 
     #[must_use]
@@ -299,11 +348,16 @@ impl Tracker {
         let phase = self.phase(now);
         let in_run = phase != Phase::Menu;
         let c = self.controller.map_or_default(|(_, c)| c);
+        let score = if phase == Phase::GameOver {
+            self.final_score.or(self.globals.score)
+        } else {
+            self.globals.score
+        };
         Snapshot {
             phase,
             level: self.globals.level.filter(|_| in_run),
             wave: self.globals.wave.filter(|_| in_run),
-            score: self.globals.score.filter(|_| in_run),
+            score: score.filter(|_| in_run),
             run_secs: c.run_secs.filter(|_| in_run),
             boss: self.boss(now),
             hull: self.hull.filter(|_| in_run),
@@ -467,6 +521,134 @@ mod tests {
         assert_eq!(t.boss(later), None, "controller stopped stepping");
         t.on_star_eater_heartbeat(later);
         assert_eq!(t.boss(later), Some("Star Eater"));
+    }
+
+    #[test]
+    fn star_eater_killed_earlier_is_not_shown_when_paused() {
+        let t0 = Instant::now();
+        let mut t = Tracker::default();
+        t.on_controller(t0, ctl(1.0));
+        t.on_player(t0);
+        t.on_boss_created(t0, STAR_EATER);
+        assert_eq!(t.boss(t0), Some("Star Eater"));
+
+        // Killed: the Star Eater controller stops stepping.
+        let later = t0 + Duration::from_secs(300);
+        t.on_controller(later, ctl(1.0));
+        t.on_player(later);
+        assert_eq!(t.boss(later), None);
+        let paused = Controller {
+            pause: true,
+            gameplay: false,
+            ..ctl(1.0)
+        };
+        t.on_controller(later, paused);
+        assert_eq!(t.phase(later), Phase::Paused);
+        assert_eq!(t.boss(later), None, "paused long after the kill");
+        let much_later = later + Duration::from_secs(60);
+        t.on_controller(much_later, paused);
+        assert_eq!(t.boss(much_later), None);
+    }
+
+    #[test]
+    fn star_eater_fight_survives_the_freezes() {
+        let t0 = Instant::now();
+        let mut t = Tracker::default();
+        t.on_controller(t0, ctl(1.0));
+        t.on_player(t0);
+        t.on_boss_created(t0, STAR_EATER);
+
+        let paused = Controller {
+            pause: true,
+            gameplay: false,
+            ..ctl(1.0)
+        };
+        let upgrade = Controller {
+            gameplay: false,
+            ..ctl(1.0)
+        };
+        let mut now = t0;
+        for frozen in [paused, upgrade] {
+            now += Duration::from_secs(1);
+            t.on_star_eater_heartbeat(now);
+            t.on_controller(now, frozen);
+            let deep = now + Duration::from_secs(90);
+            t.on_controller(deep, frozen);
+            assert_eq!(t.boss(deep), Some("Star Eater"), "{frozen:?}");
+            // Unfrozen, before the Star Eater controller's next Step.
+            now = deep + Duration::from_millis(16);
+            t.on_controller(now, ctl(1.0));
+            t.on_player(now);
+            assert_eq!(t.boss(now), Some("Star Eater"), "just after {frozen:?}");
+        }
+        // No Star Eater Step since the last freeze: the fight is over.
+        let gone = now + Duration::from_secs(3);
+        t.on_controller(gone, ctl(1.0));
+        t.on_player(gone);
+        assert_eq!(t.boss(gone), None);
+    }
+
+    /// Only a freeze within [`FREEZE_GAP`] of the last Step keeps the Star Eater.
+    #[test]
+    fn star_eater_freeze_gap() {
+        let upgrade = Controller {
+            gameplay: false,
+            ..ctl(1.0)
+        };
+        for (gap_ms, shown) in [(16, Some("Star Eater")), (1500, None)] {
+            let t0 = Instant::now();
+            let mut t = Tracker::default();
+            t.on_controller(t0, ctl(1.0));
+            t.on_player(t0);
+            t.on_boss_created(t0, STAR_EATER);
+            let frozen_at = t0 + Duration::from_millis(gap_ms);
+            t.on_controller(frozen_at, upgrade);
+            let deep = frozen_at + Duration::from_secs(40);
+            t.on_controller(deep, upgrade);
+            assert_eq!(
+                t.boss(deep),
+                shown,
+                "freeze {gap_ms} ms after the last Step"
+            );
+        }
+    }
+
+    #[test]
+    fn final_score_survives_the_name_entry() {
+        let t0 = Instant::now();
+        let mut t = Tracker::default();
+        let score = |s| Globals {
+            level: Some(40),
+            wave: Some(150),
+            score: Some(s),
+        };
+        t.on_controller(t0, ctl(1.0));
+        t.on_player(t0);
+        t.on_globals(score(4_900_000));
+        assert_eq!(t.snapshot(t0).score, Some(4_900_000));
+
+        let over = Controller {
+            game_over: true,
+            gameplay: false,
+            ..ctl(1.0)
+        };
+        t.on_controller(t0, over);
+        t.on_globals(score(5_000_000));
+        assert_eq!(t.phase(t0), Phase::GameOver);
+        assert_eq!(t.snapshot(t0).score, Some(5_000_000));
+        t.on_controller(t0, over);
+        t.on_globals(score(0));
+        let s = t.snapshot(t0);
+        assert_eq!(
+            (s.score, s.wave, s.level),
+            (Some(5_000_000), Some(150), Some(40))
+        );
+
+        // A new run shows its own score.
+        t.on_controller(t0, ctl(2.0));
+        t.on_player(t0);
+        t.on_globals(score(0));
+        assert_eq!(t.snapshot(t0).score, Some(0));
     }
 
     #[test]

@@ -94,9 +94,8 @@ pub const LOG_LEVELS: [&str; 5] = ["error", "warn", "info", "debug", "trace"];
 pub const SHOW_SAFETY_NOTICE: bool = false;
 
 /// Text of the startup safety notice, one entry per line.
-pub const SAFETY_NOTICE: [&str; 5] = [
+pub const SAFETY_NOTICE: [&str; 4] = [
     "NDML works fully offline: it never needs or uses internet access.",
-    "Its complete source code should be included with this download.",
     "",
     "Mods are native programs with the same access as the game itself.",
     "Only install mods from sources you trust.",

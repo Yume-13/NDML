@@ -366,7 +366,7 @@ fn init(ctx: &ModContext) -> Result<(), Error> {
                 {
                     log::debug!("new run (timeGameStart {:?})", c.run_id);
                 }
-                s.tracker.globals = globals;
+                s.tracker.on_globals(globals);
                 s.tick(now);
             });
         })?;

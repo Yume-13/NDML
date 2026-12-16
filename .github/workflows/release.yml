@@ -68,7 +68,6 @@ jobs:
           Copy-Item target/release/ndml.exe, target/release/ndml_loader.dll $dir
           Copy-Item target/release/ndmod_*.dll $dir
           Copy-Item README.md, LICENSE.txt $dir
-          git archive --format=zip --prefix=ndml-source/ -o "$dir/ndml-source.zip" HEAD
           $zip = "dist/ndml-$version-windows.zip"
           Compress-Archive -Path "$dir/*" -DestinationPath $zip
           "version=$version" >> $env:GITHUB_OUTPUT

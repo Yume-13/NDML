@@ -313,7 +313,7 @@ dependencies = [
 
 [[package]]
 name = "discord-presence"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "log",
  "ndml-sdk",
@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "magnet-range"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "log",
  "ndml-sdk",
@@ -695,7 +695,7 @@ dependencies = [
 
 [[package]]
 name = "ndml-cli"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "ndml-common",
  "ndml-sdk",
@@ -705,7 +705,7 @@ dependencies = [
 
 [[package]]
 name = "ndml-common"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "log",
  "serde",
@@ -714,7 +714,7 @@ dependencies = [
 
 [[package]]
 name = "ndml-loader"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "log",
  "ndml-common",
@@ -725,7 +725,7 @@ dependencies = [
 
 [[package]]
 name = "ndml-sdk"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "log",
  "serde",
@@ -1001,7 +1001,7 @@ checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
 name = "probe"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "log",
  "ndml-sdk",

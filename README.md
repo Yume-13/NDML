@@ -29,8 +29,7 @@ in the game folder under `ndml/`.
 
 ## Download and Run
 
-Prebuilt releases: [GitHub Releases](https://github.com/Yume-13/NDML/releases). Each download contains the
-full source code (`ndml-source.zip`).
+Prebuilt releases: [GitHub Releases](https://github.com/Yume-13/NDML/releases).
 
 1. Extract the zip anywhere (not into the game folder).
 2. Run `ndml.exe`, press `I` to install the loader and mods into the game folder.
